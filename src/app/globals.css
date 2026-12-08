@@ -1,26 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --hl-primary: #1a73e8;
+  --hl-primary-hover: #1557b0;
+  --hl-primary-tint: #e8f0fe;
+  --hl-text: #202124;
+  --hl-text-secondary: #5f6368;
+  --hl-bg: #f8f9fa;
+  --hl-surface: #ffffff;
+  --hl-border: #dadce0;
+  --hl-border-subtle: #e8eaed;
+  --hl-success: #188038;
+  --hl-success-tint: #e6f4ea;
+  --hl-warning: #e37400;
+  --hl-warning-tint: #fef7e0;
+  --hl-danger: #d93025;
+  --hl-danger-tint: #fce8e6;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--hl-bg);
+  --color-foreground: var(--hl-text);
+  --font-sans: "Google Sans", "Product Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--hl-bg);
+  color: var(--hl-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
