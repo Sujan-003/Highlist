@@ -121,7 +121,7 @@ describe('Highlist UI Integration Tests', () => {
     renderWithProvider(<HistorySettingsPage />);
 
     expect(
-      await screen.findByText(/Local-first storage notice/i)
+      await screen.findByText(/Backup & storage notice/i)
     ).toBeInTheDocument();
 
     const timeInput = screen.getByLabelText(/Reminder Time \(IST\)/i);

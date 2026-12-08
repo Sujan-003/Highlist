@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Cloud,
   Database,
   Download,
   Edit3,
@@ -11,6 +12,8 @@ import {
   FlaskConical,
   History,
   Info,
+  LogOut,
+  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -36,6 +39,14 @@ export default function HistorySettingsPage() {
   const {
     state,
     isDemoMode,
+    isCloudConfigured,
+    user,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    pendingCount,
+    signOut,
+    syncNow,
     reminderStatus,
     correctSnapshot,
     updateSettings,
@@ -127,10 +138,89 @@ export default function HistorySettingsPage() {
           History / Settings
         </h1>
         <p className="mt-1 text-sm text-[#5F6368]">
-          Inspect or correct imported daily snapshots, configure daily reminders,
-          and back up your local database.
+          Manage cloud sync, inspect or correct daily snapshots, configure daily
+          reminders, and back up your database.
         </p>
       </div>
+
+      {/* 0. Cloud Sync & Account */}
+      <section
+        id="cloud"
+        className="rounded-lg border border-[#DADCE0] bg-white p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Cloud className="h-4 w-4 text-[#1A73E8]" />
+            <div>
+              <h2 className="text-base font-medium text-[#202124]">
+                Cloud Synchronisation & Account
+              </h2>
+              <p className="text-xs text-[#5F6368]">
+                {isCloudConfigured
+                  ? 'Supabase PostgreSQL is authoritative; IndexedDB caches data for fast startup and offline queuing.'
+                  : 'Running in Local-Only mode (Supabase environment variables not configured).'}
+              </p>
+            </div>
+          </div>
+
+          {isCloudConfigured && user && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                disabled={syncStatus === 'syncing' || isDemoMode}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] disabled:opacity-50 px-3 py-1.5 text-xs font-medium text-[#202124] cursor-pointer"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin text-[#1A73E8]' : 'text-[#5F6368]'}`}
+                />
+                <span>{syncStatus === 'syncing' ? 'Syncing…' : 'Sync Now'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#DADCE0] bg-white hover:bg-[#FCE8E6] hover:text-[#D93025] px-3 py-1.5 text-xs font-medium text-[#202124] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="rounded-md border border-[#E8EAED] bg-[#F8F9FA] p-3">
+            <div className="text-[#5F6368]">Account</div>
+            <div className="mt-1 font-medium text-[#202124] truncate">
+              {isCloudConfigured
+                ? user?.email ?? 'Not signed in'
+                : 'Local Browser Profile'}
+            </div>
+          </div>
+          <div className="rounded-md border border-[#E8EAED] bg-[#F8F9FA] p-3">
+            <div className="text-[#5F6368]">Last Successful Sync</div>
+            <div className="mt-1 font-medium text-[#202124]">
+              {isCloudConfigured
+                ? lastSyncedAt
+                  ? formatTimestampIST(lastSyncedAt)
+                  : 'Not synced yet'
+                : 'N/A (Local-Only)'}
+            </div>
+          </div>
+          <div className="rounded-md border border-[#E8EAED] bg-[#F8F9FA] p-3">
+            <div className="text-[#5F6368]">Offline Queue</div>
+            <div className="mt-1 font-medium text-[#202124] tabular-nums">
+              {pendingCount} pending change(s)
+            </div>
+          </div>
+        </div>
+
+        {syncError && (
+          <div className="rounded-md border border-[#D93025]/30 bg-[#FCE8E6] px-3.5 py-2.5 text-xs text-[#D93025]">
+            {syncError}
+          </div>
+        )}
+      </section>
 
       {/* 1. Import History & Controlled Correction */}
       <section
@@ -350,11 +440,10 @@ export default function HistorySettingsPage() {
         <div className="rounded-md border border-[#F9AB00]/30 bg-[#FEF7E0] p-3.5 text-xs text-[#202124] flex items-start gap-2.5">
           <AlertTriangle className="h-4 w-4 text-[#E37400] shrink-0 mt-0.5" />
           <div>
-            <strong>Local-first storage notice:</strong> All snapshots, cycles,
-            watchlist items, and archives are stored locally in this browser&apos;s
-            IndexedDB database. Data is browser- and device-specific with no cloud
-            sync. Clearing browser site data can permanently erase unexported
-            records—export JSON backups regularly.
+            <strong>Backup & storage notice:</strong>{' '}
+            {isCloudConfigured
+              ? 'Your authoritative records are synced to your private Supabase database, with IndexedDB acting as a fast local cache and offline queue. Export JSON backups regularly as an independent portable archive.'
+              : 'All snapshots, cycles, watchlist items, and archives are stored locally in this browser’s IndexedDB database. Local-only storage is browser- and device-specific; clearing browser site data can erase unexported records. Configure Supabase (see CLOUD_SETUP.md) for cross-device cloud sync.'}
           </div>
         </div>
 

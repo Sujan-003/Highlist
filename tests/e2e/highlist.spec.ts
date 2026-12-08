@@ -198,4 +198,29 @@ test.describe('Highlist End-to-End Workflows', () => {
       page.getByRole('heading', { name: 'Daily Import' })
     ).toBeVisible();
   });
+
+  test('displays Cloud Sync status section and keeps Demo Mode isolated from production DB', async ({
+    page,
+  }) => {
+    await page.goto('/settings');
+    await expect(
+      page.getByRole('heading', { name: /Cloud Synchronisation & Account/i })
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Running in Local-Only mode/i)
+    ).toBeVisible();
+
+    // Enter isolated Demo Mode
+    await page.getByRole('button', { name: /Open Isolated Demo Mode/i }).click();
+    await expect(page.getByText(/Demo Mode \(Isolated\)/i)).toBeVisible();
+
+    await page.getByRole('link', { name: /Overview/i }).first().click();
+    await expect(
+      page.getByRole('heading', { name: 'Overview' }).filter({ visible: true })
+    ).toBeVisible();
+
+    // Exit Demo Mode -> returns cleanly to empty production DB
+    await page.getByRole('button', { name: 'Exit' }).click();
+    await expect(page.getByText('No imports yet').filter({ visible: true })).toBeVisible();
+  });
 });

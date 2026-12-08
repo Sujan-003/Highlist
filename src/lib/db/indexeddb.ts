@@ -8,13 +8,15 @@ import type {
   DailySnapshot,
   DailyStock,
   DatabaseState,
+  PendingMutation,
   QualificationCycle,
   StockMaster,
+  SyncMetadata,
 } from '@/types/highlist';
 
 export const PROD_DB_NAME = 'highlist_db';
 export const DEMO_DB_NAME = 'highlist_demo_db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 const STORE_SNAPSHOTS = 'snapshots';
 const STORE_DAILY_STOCKS = 'dailyStocks';
@@ -22,8 +24,10 @@ const STORE_CYCLES = 'cycles';
 const STORE_STOCKS = 'stocks';
 const STORE_AUDIT_LOGS = 'auditLogs';
 const STORE_SETTINGS = 'settings';
+const STORE_SYNC_QUEUE = 'syncQueue';
+const STORE_SYNC_META = 'syncMeta';
 
-const ALL_STORES = [
+const DATA_STORES = [
   STORE_SNAPSHOTS,
   STORE_DAILY_STOCKS,
   STORE_CYCLES,
@@ -31,6 +35,14 @@ const ALL_STORES = [
   STORE_AUDIT_LOGS,
   STORE_SETTINGS,
 ] as const;
+
+export const DEFAULT_SYNC_META: SyncMetadata = {
+  id: 'sync-meta',
+  lastSyncedAt: null,
+  migrationCompletedAt: null,
+  migratedUserId: null,
+  lastError: null,
+};
 
 function requestToPromise<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -58,6 +70,7 @@ export function openHighlistDB(dbName: string = PROD_DB_NAME): Promise<IDBDataba
     request.onupgradeneeded = () => {
       const db = request.result;
 
+      // V1 stores — NEVER clear or recreate if already present, preserving MacBook historical data
       if (!db.objectStoreNames.contains(STORE_SNAPSHOTS)) {
         const snapStore = db.createObjectStore(STORE_SNAPSHOTS, { keyPath: 'id' });
         snapStore.createIndex('by_tradingDate', 'tradingDate', { unique: true });
@@ -89,6 +102,16 @@ export function openHighlistDB(dbName: string = PROD_DB_NAME): Promise<IDBDataba
       if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
         db.createObjectStore(STORE_SETTINGS, { keyPath: 'id' });
       }
+
+      // V2 stores — offline mutation queue + cloud sync/migration metadata
+      if (!db.objectStoreNames.contains(STORE_SYNC_QUEUE)) {
+        const queueStore = db.createObjectStore(STORE_SYNC_QUEUE, { keyPath: 'id' });
+        queueStore.createIndex('by_queuedAt', 'queuedAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_SYNC_META)) {
+        db.createObjectStore(STORE_SYNC_META, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -105,7 +128,7 @@ export async function loadDatabaseState(
 ): Promise<DatabaseState> {
   const db = await openHighlistDB(dbName);
   try {
-    const tx = db.transaction([...ALL_STORES], 'readonly');
+    const tx = db.transaction([...DATA_STORES], 'readonly');
 
     const [snapshots, dailyStocks, cycles, stocks, auditLogs, settingsList] =
       await Promise.all([
@@ -149,9 +172,9 @@ export async function saveDatabaseState(
 ): Promise<void> {
   const db = await openHighlistDB(dbName);
   try {
-    const tx = db.transaction([...ALL_STORES], 'readwrite');
+    const tx = db.transaction([...DATA_STORES], 'readwrite');
 
-    for (const storeName of ALL_STORES) {
+    for (const storeName of DATA_STORES) {
       tx.objectStore(storeName).clear();
     }
 
@@ -197,7 +220,7 @@ export async function saveSettingsOnly(
 }
 
 /**
- * Clears all records in the specified database cleanly.
+ * Clears all domain records in the specified database cleanly.
  */
 export async function clearDatabase(
   dbName: string = PROD_DB_NAME
@@ -205,4 +228,100 @@ export async function clearDatabase(
   const empty = createEmptyDatabaseState();
   await saveDatabaseState(empty, dbName);
   return empty;
+}
+
+/**
+ * Offline Mutation Queue Helpers
+ */
+export async function loadPendingMutations(
+  dbName: string = PROD_DB_NAME
+): Promise<PendingMutation[]> {
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_QUEUE], 'readonly');
+    const items = await requestToPromise<PendingMutation[]>(
+      tx.objectStore(STORE_SYNC_QUEUE).getAll()
+    );
+    await transactionDone(tx);
+    return [...items].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  } finally {
+    db.close();
+  }
+}
+
+export async function enqueuePendingMutation(
+  mutation: PendingMutation,
+  dbName: string = PROD_DB_NAME
+): Promise<void> {
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_QUEUE], 'readwrite');
+    tx.objectStore(STORE_SYNC_QUEUE).put(mutation);
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+export async function removePendingMutation(
+  mutationId: string,
+  dbName: string = PROD_DB_NAME
+): Promise<void> {
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_QUEUE], 'readwrite');
+    tx.objectStore(STORE_SYNC_QUEUE).delete(mutationId);
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+export async function clearPendingMutations(
+  dbName: string = PROD_DB_NAME
+): Promise<void> {
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_QUEUE], 'readwrite');
+    tx.objectStore(STORE_SYNC_QUEUE).clear();
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Cloud Sync & Migration Metadata Helpers
+ */
+export async function loadSyncMetadata(
+  dbName: string = PROD_DB_NAME
+): Promise<SyncMetadata> {
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_META], 'readonly');
+    const items = await requestToPromise<SyncMetadata[]>(
+      tx.objectStore(STORE_SYNC_META).getAll()
+    );
+    await transactionDone(tx);
+    return items[0] ? { ...DEFAULT_SYNC_META, ...items[0] } : { ...DEFAULT_SYNC_META };
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveSyncMetadata(
+  meta: Partial<SyncMetadata>,
+  dbName: string = PROD_DB_NAME
+): Promise<SyncMetadata> {
+  const current = await loadSyncMetadata(dbName);
+  const next: SyncMetadata = { ...current, ...meta, id: 'sync-meta' };
+  const db = await openHighlistDB(dbName);
+  try {
+    const tx = db.transaction([STORE_SYNC_META], 'readwrite');
+    tx.objectStore(STORE_SYNC_META).put(next);
+    await transactionDone(tx);
+    return next;
+  } finally {
+    db.close();
+  }
 }

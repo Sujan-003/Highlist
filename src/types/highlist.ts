@@ -79,7 +79,8 @@ export type AuditActionType =
   | 'STOCK_QUALIFIED'
   | 'STOCK_ARCHIVED'
   | 'CYCLE_RESTORED'
-  | 'BACKUP_IMPORTED';
+  | 'BACKUP_IMPORTED'
+  | 'CLOUD_MIGRATED';
 
 export interface AuditLogEntry {
   id: string;
@@ -168,3 +169,102 @@ export interface DatabaseState {
   auditLogs: AuditLogEntry[];
   settings: AppSettings;
 }
+
+export type SyncStatus =
+  | 'local-only'
+  | 'synced'
+  | 'syncing'
+  | 'offline'
+  | 'pending'
+  | 'error';
+
+export type PendingMutation =
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'IMPORT_SNAPSHOT';
+      payload: {
+        snapshot: DailySnapshot;
+        dailyStocks: DailyStock[];
+        cycles: QualificationCycle[];
+        stocks: StockMaster[];
+        auditLogs: AuditLogEntry[];
+      };
+    }
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'CORRECT_SNAPSHOT';
+      payload: {
+        snapshot: DailySnapshot;
+        dailyStocks: DailyStock[];
+        cycles: QualificationCycle[];
+        stocks: StockMaster[];
+        auditLogs: AuditLogEntry[];
+      };
+    }
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'MARK_READ';
+      payload: {
+        symbol: string;
+        cycleNumber: number;
+        archivedAt: string;
+        latestCloseAtArchive: number | null;
+        latestPercentChangeAtArchive: number | null;
+        auditLog: AuditLogEntry;
+      };
+    }
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'RESTORE_CYCLE';
+      payload: {
+        symbol: string;
+        cycleNumber: number;
+        cycles: QualificationCycle[];
+        stocks: StockMaster[];
+        auditLogs: AuditLogEntry[];
+      };
+    }
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'UPDATE_SETTINGS';
+      payload: {
+        settings: AppSettings;
+      };
+    }
+  | {
+      id: string;
+      queuedAt: string;
+      type: 'REPLACE_ALL';
+      payload: {
+        state: DatabaseState;
+      };
+    };
+
+export interface SyncMetadata {
+  id: 'sync-meta';
+  lastSyncedAt: string | null;
+  migrationCompletedAt: string | null;
+  migratedUserId: string | null;
+  lastError: string | null;
+}
+
+export interface MigrationValidationReport {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  snapshotCount: number;
+  dailyStockCount: number;
+  stockCount: number;
+  cycleCount: number;
+  archivedCount: number;
+}
+
+export type MigrationScenario =
+  | 'none'
+  | 'migrate-local-to-empty-cloud'
+  | 'reconcile-both-non-empty';
